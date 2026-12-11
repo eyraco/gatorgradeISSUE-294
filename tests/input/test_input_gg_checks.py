@@ -10,13 +10,17 @@ from hypothesis import strategies as st
 
 from gatorgrade.input import in_file_path
 from gatorgrade.input.checks import GatorGraderCheck, ShellCheck
-from gatorgrade.input.in_file_path import reformat_yaml_data
+from gatorgrade.input.in_file_path import (
+    reformat_yaml_data,
+    remove_empty_documents,
+)
 from gatorgrade.input.parse_config import (
     _platform_config_dir,
     get_auto_hint_model,
     get_config_dir,
     get_due_date,
     get_due_date_aliases_present,
+    get_front_matter,
     get_project_name,
     get_system_prompt_file,
     get_validation_phrases_file,
@@ -768,6 +772,14 @@ def test_reformat_yaml_data_with_empty_list() -> None:
         reformat_yaml_data([])
 
 
+def test_remove_empty_documents_filters_none_values() -> None:
+    """Test remove_empty_documents drops empty YAML documents."""
+    front_matter = {"name": "Lab"}
+    checks = [{"description": "One", "command": "echo one"}]
+    result = remove_empty_documents([None, front_matter, None, checks])
+    assert result == [front_matter, checks]
+
+
 def test_reformat_yaml_data_ignores_trailing_separator() -> None:
     """Test reformat_yaml_data ignores a trailing separator."""
     checks = [{"description": "One", "command": "echo one"}]
@@ -901,6 +913,72 @@ def test_parse_config_double_separator_before_front_matter_returns_checks(
     assert len(checks) == 1
     assert isinstance(checks[0], ShellCheck)
     assert checks[0].command == "echo ok"
+
+
+def _write_leading_empty_metadata_config(tmp_path: Path) -> Path:
+    """Write a config with leading empty documents and metadata fields."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n---\n"
+        'name: "Review Lab"\n'
+        'due_date: "2099-12-15T23:59:00"\n'
+        "setup: |\n"
+        "  echo setup\n"
+        "---\n"
+        "- description: A check\n"
+        "  command: echo ok\n"
+    )
+    return config_file
+
+
+def test_get_front_matter_ignores_leading_empty_documents(
+    tmp_path: Path,
+) -> None:
+    """Test get_front_matter skips leading empty YAML documents."""
+    config_file = _write_leading_empty_metadata_config(tmp_path)
+    front_matter = get_front_matter(config_file)
+    assert front_matter is not None
+    assert front_matter["name"] == "Review Lab"
+    assert front_matter["due_date"] == "2099-12-15T23:59:00"
+
+
+def test_get_project_name_ignores_leading_empty_documents(
+    tmp_path: Path,
+) -> None:
+    """Test get_project_name preserves name after leading empty documents."""
+    config_file = _write_leading_empty_metadata_config(tmp_path)
+    assert get_project_name(config_file) == "Review Lab"
+
+
+def test_get_due_date_ignores_leading_empty_documents(
+    tmp_path: Path,
+) -> None:
+    """Test get_due_date preserves due_date after leading empty documents."""
+    config_file = _write_leading_empty_metadata_config(tmp_path)
+    due_date, error = get_due_date(config_file)
+    assert error is None
+    assert due_date is not None
+    assert due_date.year == 2099  # noqa: PLR2004
+    assert due_date.month == 12  # noqa: PLR2004
+    assert due_date.day == 15  # noqa: PLR2004
+    assert due_date.hour == 23  # noqa: PLR2004
+    assert due_date.minute == 59  # noqa: PLR2004
+
+
+def test_has_due_date_field_ignores_leading_empty_documents(
+    tmp_path: Path,
+) -> None:
+    """Test has_due_date_field finds due_date after leading empty documents."""
+    config_file = _write_leading_empty_metadata_config(tmp_path)
+    assert has_due_date_field(config_file) is True
+
+
+def test_get_due_date_aliases_present_ignores_leading_empty_documents(
+    tmp_path: Path,
+) -> None:
+    """Test due date alias detection skips leading empty documents."""
+    config_file = _write_leading_empty_metadata_config(tmp_path)
+    assert get_due_date_aliases_present(config_file) == ["due_date"]
 
 
 def test_parse_config_two_check_lists_returns_error(tmp_path: Path) -> None:

@@ -49,12 +49,28 @@ def parse_yaml_file(file_path: Path) -> List[Any]:
     return []
 
 
+def remove_empty_documents(data: List[Any]) -> List[Any]:
+    """Return YAML documents after removing empty documents.
+
+    Empty documents come from stray --- separators and are ignored by
+    both check parsing and front-matter metadata readers.
+
+    Args:
+        data: The list of documents returned by parse_yaml_file.
+
+    Returns:
+        A new list containing only the non-empty YAML documents.
+
+    """
+    return [document for document in data if document is not None]
+
+
 def reformat_yaml_data(data: List[Any]) -> List[CheckData]:
     """Reformat the raw data from a YAML file into a list of tuples."""
     reformatted_data: List[CheckData] = []
     front_matter = None
     # empty documents come from stray separators and are ignored
-    documents = [document for document in data if document is not None]
+    documents = remove_empty_documents(data)
     # the first document is front matter with the setup commands
     # only when it is a mapping, regardless of the number of documents
     if documents and isinstance(documents[0], dict):
